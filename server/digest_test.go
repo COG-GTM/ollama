@@ -48,18 +48,23 @@ func TestGetBlobsPathRejectsInvalidDigests(t *testing.T) {
 }
 
 func TestPullManifestRequiresColonDigests(t *testing.T) {
+	valid := "sha256:" + strings.Repeat("b", 64)
 	dash := "sha256-" + strings.Repeat("a", 64)
-	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(ManifestV2{
-			Config: &Layer{Digest: "sha256:" + strings.Repeat("b", 64)},
-			Layers: []*Layer{{Digest: dash}},
-		})
-	}))
-	t.Cleanup(registry.Close)
+	for name, m := range map[string]ManifestV2{
+		"layer":  {Config: &Layer{Digest: valid}, Layers: []*Layer{{Digest: dash}}},
+		"config": {Config: &Layer{Digest: dash}, Layers: []*Layer{{Digest: valid}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(m)
+			}))
+			t.Cleanup(registry.Close)
 
-	mp := ParseModelPath("http://" + strings.TrimPrefix(registry.URL, "http://") + "/x/y")
-	if _, err := pullModelManifest(context.TODO(), mp, &registryOptions{Insecure: true}); !errors.Is(err, ErrInvalidDigestFormat) {
-		t.Errorf("pullModelManifest with digest %q = %v, want ErrInvalidDigestFormat", dash, err)
+			mp := ParseModelPath("http://" + strings.TrimPrefix(registry.URL, "http://") + "/x/y")
+			if _, err := pullModelManifest(context.TODO(), mp, &registryOptions{Insecure: true}); !errors.Is(err, ErrInvalidDigestFormat) {
+				t.Errorf("pullModelManifest with %s digest %q = %v, want ErrInvalidDigestFormat", name, dash, err)
+			}
+		})
 	}
 }
 
