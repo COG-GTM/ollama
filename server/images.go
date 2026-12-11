@@ -652,24 +652,37 @@ func convertModel(name, path string, fn func(resp api.ProgressResponse)) (string
 
 	fn(api.ProgressResponse{Status: "unpacking model metadata"})
 	for _, f := range r.File {
+		if !filepath.IsLocal(f.Name) {
+			return "", fmt.Errorf("%w: illegal file path %q", zip.ErrInsecurePath, f.Name)
+		}
+
+		if f.FileInfo().IsDir() {
+			continue
+		}
+
 		fpath := filepath.Join(tempDir, f.Name)
-		outFile, err := os.OpenFile(fpath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-		if err != nil {
+		if err := os.MkdirAll(filepath.Dir(fpath), 0o755); err != nil {
 			return "", err
 		}
 
-		rc, err := f.Open()
-		if err != nil {
+		if err := func() error {
+			outFile, err := os.OpenFile(fpath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			if err != nil {
+				return err
+			}
+			defer outFile.Close()
+
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			defer rc.Close()
+
+			_, err = io.Copy(outFile, rc)
+			return err
+		}(); err != nil {
 			return "", err
 		}
-
-		_, err = io.Copy(outFile, rc)
-		if err != nil {
-			return "", err
-		}
-
-		outFile.Close()
-		rc.Close()
 	}
 
 	mf, err := convert.GetModelFormat(tempDir)
