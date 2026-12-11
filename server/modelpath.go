@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -25,10 +26,13 @@ const (
 )
 
 var (
-	ErrInvalidImageFormat = errors.New("invalid image format")
-	ErrInvalidProtocol    = errors.New("invalid protocol scheme")
-	ErrInsecureProtocol   = errors.New("insecure protocol http")
+	ErrInvalidImageFormat  = errors.New("invalid image format")
+	ErrInvalidProtocol     = errors.New("invalid protocol scheme")
+	ErrInsecureProtocol    = errors.New("insecure protocol http")
+	ErrInvalidDigestFormat = errors.New("invalid digest format")
 )
+
+var digestRegexp = regexp.MustCompile(`^sha256[:-][0-9a-f]{64}$`)
 
 func ParseModelPath(name string) ModelPath {
 	mp := ModelPath{
@@ -144,6 +148,10 @@ func GetManifestPath() (string, error) {
 }
 
 func GetBlobsPath(digest string) (string, error) {
+	if digest != "" && !digestRegexp.MatchString(digest) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidDigestFormat, digest)
+	}
+
 	dir, err := modelsDir()
 	if err != nil {
 		return "", err

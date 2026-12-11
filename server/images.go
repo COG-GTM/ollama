@@ -1131,6 +1131,16 @@ func pullModelManifest(ctx context.Context, mp ModelPath, regOpts *registryOptio
 		return nil, err
 	}
 
+	if m == nil || m.Config == nil {
+		return nil, fmt.Errorf("%w: manifest is missing config", ErrInvalidImageFormat)
+	}
+
+	for _, layer := range append([]*Layer{m.Config}, m.Layers...) {
+		if layer == nil || !digestRegexp.MatchString(layer.Digest) {
+			return nil, fmt.Errorf("%w: manifest contains an invalid layer digest", ErrInvalidDigestFormat)
+		}
+	}
+
 	return m, err
 }
 
