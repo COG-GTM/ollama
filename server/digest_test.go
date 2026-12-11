@@ -144,7 +144,7 @@ func TestPruneLayersRemovesPartialFiles(t *testing.T) {
 
 	hex := strings.Repeat("a", 64)
 	names := []string{"sha256-" + hex, "sha256-" + hex + "-partial", "sha256-" + hex + "-partial-0", "sha256-123-partial"}
-	keep := "sha256-" + strings.Repeat("A", 64)
+	keep := "sha256-" + strings.Repeat("B", 64)
 	for _, name := range append(names, keep) {
 		if err := os.WriteFile(filepath.Join(blobs, name), nil, 0o644); err != nil {
 			t.Fatal(err)
