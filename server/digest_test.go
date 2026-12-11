@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ollama/ollama/api"
@@ -45,6 +47,22 @@ func TestGetBlobsPathRejectsInvalidDigests(t *testing.T) {
 	}
 }
 
+func TestPullManifestRequiresColonDigests(t *testing.T) {
+	dash := "sha256-" + strings.Repeat("a", 64)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(ManifestV2{
+			Config: &Layer{Digest: "sha256:" + strings.Repeat("b", 64)},
+			Layers: []*Layer{{Digest: dash}},
+		})
+	}))
+	t.Cleanup(registry.Close)
+
+	mp := ParseModelPath("http://" + strings.TrimPrefix(registry.URL, "http://") + "/x/y")
+	if _, err := pullModelManifest(context.TODO(), mp, &registryOptions{Insecure: true}); !errors.Is(err, ErrInvalidDigestFormat) {
+		t.Errorf("pullModelManifest with digest %q = %v, want ErrInvalidDigestFormat", dash, err)
+	}
+}
+
 func TestPullRejectsTraversalDigests(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("OLLAMA_MODELS", filepath.Join(dir, "models"))
@@ -61,14 +79,19 @@ func TestPullRejectsTraversalDigests(t *testing.T) {
 		SchemaVersion: 2,
 		MediaType:     "application/vnd.docker.distribution.manifest.v2+json",
 		Config:        &Layer{MediaType: "application/vnd.docker.container.image.v1+json", Digest: "../../traversal-test-written", Size: int64(len(blob))},
-		Layers:        []*Layer{{MediaType: "application/vnd.ollama.image.model", Digest: "../../victim-outside-models", Size: int64(len(blob))}},
+		Layers: []*Layer{
+			{MediaType: "application/vnd.ollama.image.model", Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(blob)), Size: int64(len(blob))},
+			{MediaType: "application/vnd.ollama.image.model", Digest: "../../victim-outside-models", Size: int64(len(blob))},
+		},
 	}
 
+	var blobRequests atomic.Int32
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/manifests/latest"):
 			_ = json.NewEncoder(w).Encode(manifest)
 		case strings.Contains(r.URL.Path, "/blobs/"):
+			blobRequests.Add(1)
 			w.Header().Set("Content-Length", fmt.Sprint(len(blob)))
 			if r.Method != http.MethodHead {
 				_, _ = w.Write(blob)
@@ -100,6 +123,9 @@ func TestPullRejectsTraversalDigests(t *testing.T) {
 		t.Errorf("pull error = %q, want %q", out.Error, ErrInvalidDigestFormat)
 	}
 
+	if n := blobRequests.Load(); n != 0 {
+		t.Errorf("pull requested %d blobs before rejecting the manifest", n)
+	}
 	if _, err := os.Stat(written); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("pull wrote outside the blobs directory: %v", err)
 	}

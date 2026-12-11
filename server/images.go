@@ -1136,7 +1136,7 @@ func pullModelManifest(ctx context.Context, mp ModelPath, regOpts *registryOptio
 	}
 
 	for _, layer := range append([]*Layer{m.Config}, m.Layers...) {
-		if layer == nil || !digestRegexp.MatchString(layer.Digest) {
+		if layer == nil || !strings.HasPrefix(layer.Digest, "sha256:") || !digestRegexp.MatchString(layer.Digest) {
 			return nil, fmt.Errorf("%w: manifest contains an invalid layer digest", ErrInvalidDigestFormat)
 		}
 	}
