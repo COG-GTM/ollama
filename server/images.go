@@ -822,7 +822,7 @@ func PruneLayers() error {
 		switch {
 		case digestRegexp.MatchString(name):
 			deleteMap[name] = struct{}{}
-		case strings.HasPrefix(name, "sha256:"):
+		case strings.HasPrefix(name, "sha256:") && strings.Contains(name, ":partial"):
 			// leftover partial downloads and temporary layer files
 			if err := os.Remove(filepath.Join(p, blob.Name())); err != nil {
 				slog.Info(fmt.Sprintf("couldn't remove file '%s': %v", blob.Name(), err))
