@@ -133,3 +133,30 @@ func TestPullRejectsTraversalDigests(t *testing.T) {
 		t.Errorf("pull modified or deleted a file outside the blobs directory: %v", err)
 	}
 }
+
+func TestPruneLayersRemovesPartialFiles(t *testing.T) {
+	t.Setenv("OLLAMA_MODELS", filepath.Join(t.TempDir(), "models"))
+
+	blobs, err := GetBlobsPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hex := strings.Repeat("a", 64)
+	names := []string{"sha256-" + hex, "sha256-" + hex + "-partial", "sha256-" + hex + "-partial-0", "sha256-123-partial"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(blobs, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := PruneLayers(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(blobs, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was not pruned: %v", name, err)
+		}
+	}
+}

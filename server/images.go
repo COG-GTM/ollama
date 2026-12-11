@@ -818,10 +818,15 @@ func PruneLayers() error {
 	}
 
 	for _, blob := range blobs {
-		name := blob.Name()
-		name = strings.ReplaceAll(name, "-", ":")
-		if strings.HasPrefix(name, "sha256:") {
+		name := strings.ReplaceAll(blob.Name(), "-", ":")
+		switch {
+		case digestRegexp.MatchString(name):
 			deleteMap[name] = struct{}{}
+		case strings.HasPrefix(name, "sha256:"):
+			// leftover partial downloads and temporary layer files
+			if err := os.Remove(filepath.Join(p, blob.Name())); err != nil {
+				slog.Info(fmt.Sprintf("couldn't remove file '%s': %v", blob.Name(), err))
+			}
 		}
 	}
 
