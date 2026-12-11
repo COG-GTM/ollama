@@ -818,10 +818,15 @@ func PruneLayers() error {
 	}
 
 	for _, blob := range blobs {
-		name := blob.Name()
-		name = strings.ReplaceAll(name, "-", ":")
-		if strings.HasPrefix(name, "sha256:") {
+		name := strings.ReplaceAll(blob.Name(), "-", ":")
+		switch {
+		case digestRegexp.MatchString(name):
 			deleteMap[name] = struct{}{}
+		case strings.HasPrefix(name, "sha256:") && strings.Contains(name, ":partial"):
+			// leftover partial downloads and temporary layer files
+			if err := os.Remove(filepath.Join(p, blob.Name())); err != nil {
+				slog.Info(fmt.Sprintf("couldn't remove file '%s': %v", blob.Name(), err))
+			}
 		}
 	}
 
@@ -1129,6 +1134,16 @@ func pullModelManifest(ctx context.Context, mp ModelPath, regOpts *registryOptio
 	var m *ManifestV2
 	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
 		return nil, err
+	}
+
+	if m == nil || m.Config == nil {
+		return nil, fmt.Errorf("%w: manifest is missing config", ErrInvalidImageFormat)
+	}
+
+	for _, layer := range append([]*Layer{m.Config}, m.Layers...) {
+		if layer == nil || !strings.HasPrefix(layer.Digest, "sha256:") || !digestRegexp.MatchString(layer.Digest) {
+			return nil, fmt.Errorf("%w: manifest contains an invalid layer digest", ErrInvalidDigestFormat)
+		}
 	}
 
 	return m, err
