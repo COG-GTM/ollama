@@ -695,7 +695,7 @@ curl -I http://localhost:11434/api/blobs/sha256:29fdb92e57cf0827ded04ae6461b5931
 
 ##### Response
 
-Return 200 OK if the blob exists, 404 Not Found if it does not.
+Return 200 OK if the blob exists, 404 Not Found if it does not, and 400 Bad Request if the digest is not a valid SHA256 digest.
 
 ### Create a Blob
 
